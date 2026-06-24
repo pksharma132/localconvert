@@ -3,7 +3,6 @@ import type { ReactElement } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import coreURL from '@ffmpeg/core?url'
 import wasmURL from '@ffmpeg/core/wasm?url'
-import classWorkerURL from '@ffmpeg/ffmpeg/worker?url'
 import './App.css'
 
 type IconName =
@@ -51,6 +50,7 @@ type VideoMetadata = {
 
 const ffmpeg = new FFmpeg()
 const maxBrowserInputBytes = 750 * 1024 * 1024
+const ffmpegLoadTimeoutMs = 45000
 const repositoryUrl = 'https://github.com/pksharma132/localconvert'
 
 const outputFormats: Record<OutputFormat, { label: string; mime: string; extension: string }> = {
@@ -536,7 +536,21 @@ function App() {
 
     setStatus('loading')
     setProgress(0)
-    await ffmpeg.load({ coreURL, wasmURL, classWorkerURL })
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), ffmpegLoadTimeoutMs)
+
+    try {
+      await ffmpeg.load({ coreURL, wasmURL }, { signal: controller.signal })
+    } catch (caughtError) {
+      ffmpeg.terminate()
+      if (caughtError instanceof DOMException && caughtError.name === 'AbortError') {
+        throw new Error('FFmpeg engine took too long to load. Refresh the page and try again.')
+      }
+
+      throw caughtError
+    } finally {
+      window.clearTimeout(timeoutId)
+    }
   }
 
   async function convertFile() {
